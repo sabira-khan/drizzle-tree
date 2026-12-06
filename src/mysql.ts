@@ -1,7 +1,7 @@
 import { getTableColumns, type InferSelectModel, type SQL } from 'drizzle-orm'
 import { QueryBuilder, int, text, mysqlTable, type MySqlTable } from 'drizzle-orm/mysql-core'
 import type { WithSubqueryWithSelection } from 'drizzle-orm/mysql-core/subquery'
-import { ancestorsSql, descendantsSql, nestRows, propertyKey, resolveTree, type Nested, type TraversalOptions, type TreeConfig } from './core.js'
+import { ancestorsSql, descendantsSql, nestRows, propertyKey, resolveTree, sameId, type Nested, type TraversalOptions, type TreeConfig } from './core.js'
 
 export type { Nested, TraversalOptions, TreeConfig }
 
@@ -63,6 +63,13 @@ export function defineTree<
     findDescendants: (db: TreeDatabase, of: unknown, options: Omit<TraversalOptions, 'of'> = {}) => run(db, cte(descendantsSql(tree, { ...options, of }))),
     findAncestors: (db: TreeDatabase, of: unknown, options: Omit<TraversalOptions, 'of'> = {}) => run(db, cte(ancestorsSql(tree, { ...options, of }))),
     findForest: (db: TreeDatabase, options: Omit<TraversalOptions, 'of'> = {}) => run(db, cte(descendantsSql(tree, { ...options, of: undefined }))),
+    wouldCreateCycle: async (db: TreeDatabase, id: unknown, newParentId: unknown): Promise<boolean> => {
+      if (newParentId === null || newParentId === undefined) {
+        return false
+      }
+      const chain = await run(db, cte(ancestorsSql(tree, { of: newParentId, includeSelf: true })))
+      return chain.some(row => sameId((row as Record<string, unknown>)[idKey], id))
+    },
     nest: <TRow extends Record<string, unknown>, TChildren extends string = 'children'>(rows: TRow[], childrenKey?: TChildren): Nested<TRow, TChildren>[] =>
       nestRows(rows, idKey as keyof TRow, parentKey as keyof TRow, childrenKey),
   }

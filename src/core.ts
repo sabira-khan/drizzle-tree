@@ -118,6 +118,10 @@ export function ancestorsSql(tree: ResolvedTree, options: TraversalOptions): SQL
   return traversal(tree, options, 'up')
 }
 
+export function sameId(a: unknown, b: unknown): boolean {
+  return a === b || (a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b))
+}
+
 export function propertyKey(table: Table, column: Column): string {
   const entry = Object.entries(getTableColumns(table)).find(([, value]) => value === column)
   if (!entry) {

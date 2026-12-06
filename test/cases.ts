@@ -115,6 +115,24 @@ export function treeSuite(h: Harness) {
       expect(up.map((r: any) => r.path)).toEqual(['100/101'])
     })
 
+    it('says whether moving a node would create a loop', async () => {
+      const { db, tree } = await seed()
+      expect(await tree.wouldCreateCycle(db, 1, 7)).toBe(true)
+      expect(await tree.wouldCreateCycle(db, 2, 2)).toBe(true)
+      expect(await tree.wouldCreateCycle(db, 2, 3)).toBe(true)
+      expect(await tree.wouldCreateCycle(db, 7, 4)).toBe(false)
+      expect(await tree.wouldCreateCycle(db, 3, 5)).toBe(false)
+      expect(await tree.wouldCreateCycle(db, 4, null)).toBe(false)
+      expect(await tree.wouldCreateCycle(db, 4, 999)).toBe(false)
+    })
+
+    it('checks a move against data that already has a loop', async () => {
+      const { db, tree } = await seed()
+      await h.rawInsertCycle(db)
+      expect(await tree.wouldCreateCycle(db, 100, 101)).toBe(true)
+      expect(await tree.wouldCreateCycle(db, 1, 101)).toBe(false)
+    })
+
     it('supports custom names and two trees in one query', async () => {
       const { db } = await seed()
       const tree = h.defineTree(h.categories, { id: h.categories.id, parentId: h.categories.parentId, depthName: 'level', pathName: 'trail', pathSeparator: '>' })

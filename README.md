@@ -121,6 +121,17 @@ const nested = tree.nest(await tree.findDescendants(db, rootId, { includeSelf: t
 
 Bad data can create a loop, for example a row that is its own grandparent. Every query checks the path it has walked so far and stops before visiting a node twice, so a cycle never makes a query run forever.
 
+To stop a loop being created in the first place, check a move before saving it:
+
+```ts
+if (await tree.wouldCreateCycle(db, categoryId, newParentId)) {
+  throw new Error('A category cannot be moved under itself or one of its own children.')
+}
+await db.update(categories).set({ parentId: newParentId }).where(eq(categories.id, categoryId))
+```
+
+`wouldCreateCycle` walks up from the new parent in one query and returns `true` if it reaches the node being moved, or if the new parent is the node itself. Moving a node to the top level (`null`) or under an id that does not exist returns `false`. If several requests can move nodes at the same time, two moves checked at the same moment can each pass and still form a loop together (A under B, B under A). Run the check and the update in a serializable transaction, or take a lock first, when that can happen.
+
 ## Why a package
 
 Drizzle has no recursive CTE builder yet. The request has been open since 2023 ([drizzle-orm#209](https://github.com/drizzle-team/drizzle-orm/issues/209)), and there is a community branch for it. This package works on current releases, and goes beyond plain recursive CTEs. It adds the tree-specific parts you would otherwise write by hand: depth and path columns, cycle protection, scoping at every level, typed results, and nesting. If Drizzle adds `withRecursive`, these helpers still save you writing the same recursive query in every project.
