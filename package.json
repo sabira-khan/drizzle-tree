@@ -1,6 +1,6 @@
 {
   "name": "drizzle-tree",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Recursive tree queries for Drizzle ORM: descendants, ancestors and whole forests from a parent_id column, as typed CTEs you can join, filter and paginate.",
   "keywords": [
     "drizzle",
