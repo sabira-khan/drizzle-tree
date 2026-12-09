@@ -1,12 +1,13 @@
 import { getTableColumns, type InferSelectModel, type SQL } from 'drizzle-orm'
 import { QueryBuilder, integer, text, sqliteTable, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { WithSubqueryWithSelection } from 'drizzle-orm/sqlite-core/subquery'
-import { ancestorsSql, descendantsSql, nestRows, propertyKey, resolveTree, sameId, type Nested, type TraversalOptions, type TreeConfig } from './core.js'
+import { ancestorsSql, descendantsSql, nestRows, propertyKey, resolveTree, sameId, treeConditions, type Nested, type SiblingOptions, type TraversalOptions, type TreeConfig } from './core.js'
 
-export type { Nested, TraversalOptions, TreeConfig }
+export type { Nested, SiblingOptions, TraversalOptions, TreeConfig }
 
 export interface TreeDatabase {
   with: (...queries: any[]) => any
+  select: (...fields: any[]) => any
 }
 
 const depthColumn = <N extends string>(name: N) => integer(name).notNull()
@@ -41,6 +42,7 @@ export function defineTree<
   const qb = new QueryBuilder()
   const extra = getTableColumns(extraTable(tree.depthName as TDepth, tree.pathName as TPath))
   const selection = { ...getTableColumns(table), ...extra } as unknown as TreeSelection<TTable, TDepth, TPath>
+  const conditions = treeConditions(tree)
   const idKey = propertyKey(table, tree.id)
   const parentKey = propertyKey(table, tree.parentId)
 
@@ -70,6 +72,11 @@ export function defineTree<
       const chain = await run(db, cte(ancestorsSql(tree, { of: newParentId, includeSelf: true })))
       return chain.some(row => sameId((row as Record<string, unknown>)[idKey], id))
     },
+    ...conditions,
+    findRoots: (db: TreeDatabase): Promise<InferSelectModel<TTable>[]> => db.select().from(table).where(conditions.isRoot()).orderBy(tree.id),
+    findChildren: (db: TreeDatabase, id: unknown): Promise<InferSelectModel<TTable>[]> => db.select().from(table).where(conditions.childrenOf(id)).orderBy(tree.id),
+    findSiblings: (db: TreeDatabase, id: unknown, options: SiblingOptions = {}): Promise<InferSelectModel<TTable>[]> => db.select().from(table).where(conditions.siblingsOf(id, options)).orderBy(tree.id),
+    findLeaves: (db: TreeDatabase): Promise<InferSelectModel<TTable>[]> => db.select().from(table).where(conditions.isLeaf()).orderBy(tree.id),
     nest: <TRow extends Record<string, unknown>, TChildren extends string = 'children'>(rows: TRow[], childrenKey?: TChildren): Nested<TRow, TChildren>[] =>
       nestRows(rows, idKey as keyof TRow, parentKey as keyof TRow, childrenKey),
   }

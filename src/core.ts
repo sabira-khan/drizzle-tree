@@ -154,3 +154,35 @@ export function nestRows<TRow extends Record<string, unknown>, TChildren extends
   }
   return roots
 }
+
+function nullSafeEquals(dialect: Dialect, left: SQL | Column, right: SQL): SQL {
+  if (dialect === 'pg') {
+    return sql`${left} is not distinct from ${right}`
+  }
+  return dialect === 'mysql' ? sql`${left} <=> ${right}` : sql`${left} is ${right}`
+}
+
+export interface SiblingOptions {
+  includeSelf?: boolean
+}
+
+export function treeConditions(tree: ResolvedTree) {
+  const other = sql.identifier('drizzle_tree_other')
+  const otherId = sql`${other}.${sql.identifier(tree.id.name)}`
+  const otherParent = sql`${other}.${sql.identifier(tree.parentId.name)}`
+  const ownId = sql`${tree.table}.${sql.identifier(tree.id.name)}`
+  const ownParent = sql`${tree.table}.${sql.identifier(tree.parentId.name)}`
+
+  return {
+    isRoot: (): SQL => sql`${tree.parentId} is null`,
+    isLeaf: (): SQL => sql`not exists (select 1 from ${tree.table} as ${other} where ${otherParent} = ${ownId})`,
+    childrenOf: (id: unknown): SQL => sql`${tree.parentId} = ${id}`,
+    siblingsOf: (id: unknown, options: SiblingOptions = {}): SQL => {
+      const parentOf = sql`(select ${otherParent} from ${tree.table} as ${other} where ${otherId} = ${id})`
+      const exists = sql`exists (select 1 from ${tree.table} as ${other} where ${otherId} = ${id})`
+      const self = options.includeSelf ? sql`` : sql` and ${ownId} <> ${id}`
+      return sql`(${exists} and ${nullSafeEquals(tree.dialect, ownParent, parentOf)}${self})`
+    },
+    childCount: (): SQL<number> => sql`(select count(*) from ${tree.table} as ${other} where ${otherParent} = ${ownId})`.mapWith(Number),
+  }
+}
