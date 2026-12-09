@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sabira-khan/drizzle-tree/actions/workflows/ci.yml/badge.svg)](https://github.com/sabira-khan/drizzle-tree/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/drizzle-tree)](https://www.npmjs.com/package/drizzle-tree)
 
-Recursive tree queries for [Drizzle ORM](https://orm.drizzle.team). Point it at a table with a `parent_id` column and get descendants, ancestors and whole forests back as typed rows, with `depth` and `path` added.
+Recursive tree queries for [Drizzle ORM](https://orm.drizzle.team). Point it at a table with a `parent_id` column and get descendants, ancestors and whole forests back as typed rows, with `depth` and `path` added. It also finds roots, leaves, children and siblings, counts children, and checks that a move won't create a loop.
 
 ```ts
 import { defineTree } from 'drizzle-tree/pg'
@@ -108,6 +108,28 @@ await tree.findForest(db, { maxDepth, where })
 
 These return rows ordered by `depth`, then `path`.
 
+### Roots, leaves, children and siblings
+
+These don't need a recursive query, so they are plain conditions you can use in any `where`, plus shortcuts that run them:
+
+| Condition | Shortcut | Rows |
+|---|---|---|
+| `tree.isRoot()` | `tree.findRoots(db)` | Rows whose parent is `null` |
+| `tree.isLeaf()` | `tree.findLeaves(db)` | Rows with no children |
+| `tree.childrenOf(id)` | `tree.findChildren(db, id)` | Direct children of `id` |
+| `tree.siblingsOf(id, { includeSelf? })` | `tree.findSiblings(db, id, { includeSelf? })` | Rows with the same parent as `id`. Roots are siblings of each other. An unknown id has no siblings |
+
+Shortcuts return rows of your table ordered by id. `tree.childCount()` is a column you can select:
+
+```ts
+await db
+  .select({ id: categories.id, name: categories.name, children: tree.childCount() })
+  .from(categories)
+  .where(and(tree.isRoot(), eq(categories.tenantId, tenantId)))
+```
+
+The conditions refer to the table by its name, so use them on queries over the table itself, not over an `alias()` of it.
+
 ### Nesting rows
 
 ```ts
@@ -116,6 +138,31 @@ const nested = tree.nest(await tree.findDescendants(db, rootId, { includeSelf: t
 ```
 
 `nest` builds the nested structure in memory from any rows that have the id and parent id fields. Pass a second argument to use a key other than `children`.
+
+### With relational queries
+
+The relational query builder can't walk a tree on its own, but it can filter by a tree subquery, so you get the relations you have defined for every node:
+
+```ts
+const subtree = tree.descendants({ of: rootId, includeSelf: true })
+const ids = db.with(subtree).select({ id: subtree.id }).from(subtree)
+
+// drizzle-orm 1.0 (relational queries v2)
+const rows = await db.query.categories.findMany({
+  where: { RAW: c => inArray(c.id, ids) },
+  with: { products: true },
+})
+
+// drizzle-orm 0.x
+const rows = await db.query.categories.findMany({
+  where: (c, { inArray }) => inArray(c.id, ids),
+  with: { products: true },
+})
+
+const nested = tree.nest(rows)
+```
+
+This runs as one query. The rows come back without `depth` and `path`, and `nest` still builds the tree from the id and parent id.
 
 ## Cycles
 

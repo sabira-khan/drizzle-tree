@@ -153,6 +153,31 @@ export function treeSuite(h: Harness) {
       expect(nested[0].children[0].children[0].children[0].id).toBe(7)
     })
 
+    it('finds roots, leaves and children', async () => {
+      const { db, tree } = await seed()
+      expect((await tree.findRoots(db)).map((r: any) => r.id)).toEqual([1, 5])
+      expect((await tree.findLeaves(db)).map((r: any) => r.id)).toEqual([4, 6, 7])
+      expect((await tree.findChildren(db, 1)).map((r: any) => r.id)).toEqual([2, 4])
+      expect(await tree.findChildren(db, 7)).toEqual([])
+    })
+
+    it('finds siblings, including roots and missing ids', async () => {
+      const { db, tree } = await seed()
+      expect((await tree.findSiblings(db, 2)).map((r: any) => r.id)).toEqual([4])
+      expect((await tree.findSiblings(db, 2, { includeSelf: true })).map((r: any) => r.id)).toEqual([2, 4])
+      expect((await tree.findSiblings(db, 1)).map((r: any) => r.id)).toEqual([5])
+      expect(await tree.findSiblings(db, 3)).toEqual([])
+      expect(await tree.findSiblings(db, 999)).toEqual([])
+    })
+
+    it('composes the conditions and child count with the query builder', async () => {
+      const { db, tree } = await seed()
+      const rows = await db.select({ id: h.categories.id, children: tree.childCount() }).from(h.categories).where(tree.isRoot()).orderBy(h.categories.id)
+      expect(rows).toEqual([{ id: 1, children: 2 }, { id: 5, children: 1 }])
+      const leaves = await db.select({ id: h.categories.id }).from(h.categories).where(and(tree.isLeaf(), eq(h.categories.tenantId, 1))).orderBy(h.categories.id)
+      expect(leaves.map((r: any) => r.id)).toEqual([4, 7])
+    })
+
     it('rejects a table that already has a depth column', () => {
       expect(() => h.defineTree(h.categories, { id: h.categories.id, parentId: h.categories.parentId, depthName: 'display_name' })).toThrow(/depthName or pathName/)
     })
